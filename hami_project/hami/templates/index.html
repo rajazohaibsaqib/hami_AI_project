@@ -1,0 +1,392 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>HamiAI - Voice Clinical Assistant</title>
+    <style>
+        /* Full styles from the first code with added language selector styling */
+
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            margin: 20px;
+            background: #f0f2f5;
+            color: #333;
+        }
+        h1 {
+            margin-bottom: 15px;
+        }
+        .conversation {
+            border: 1px solid #ccc;
+            padding: 10px;
+            height: 300px;
+            overflow-y: auto;
+            margin-bottom: 15px;
+            background: #fff;
+            border-radius: 6px;
+            box-shadow: 0 2px 6px rgb(0 0 0 / 0.1);
+        }
+        .patient {
+            color: #1e40af; /* blue */
+            margin-bottom: 8px;
+            font-weight: 600;
+        }
+        .doctor {
+            color: #166534; /* green */
+            margin-bottom: 8px;
+            font-weight: 600;
+        }
+        button {
+            padding: 10px 22px;
+            margin-right: 12px;
+            border: none;
+            border-radius: 5px;
+            background-color: #2563eb;
+            color: white;
+            font-weight: 600;
+            cursor: pointer;
+            transition: background-color 0.2s ease-in-out;
+        }
+        button:disabled {
+            background-color: #a5b4fc;
+            cursor: not-allowed;
+        }
+        button:hover:not(:disabled) {
+            background-color: #1d4ed8;
+        }
+        #report {
+            margin-top: 25px;
+            padding: 25px 30px;
+            background: white;
+            border-radius: 8px;
+            max-height: 450px;
+            overflow-y: auto;
+            box-shadow: 0 4px 12px rgb(0 0 0 / 0.1);
+            border: 1px solid #d1d5db;
+            font-family: 'Georgia', serif;
+            color: #1f2937;
+        }
+        #report h2 {
+            margin-top: 0;
+            font-size: 1.9rem;
+            border-bottom: 3px solid #2563eb;
+            padding-bottom: 6px;
+            color: #2563eb;
+            font-weight: 700;
+            letter-spacing: 1px;
+        }
+        #report section {
+            margin-bottom: 25px;
+        }
+        #report section h3 {
+            font-size: 1.3rem;
+            margin-bottom: 8px;
+            color: #1e40af;
+            font-weight: 600;
+            border-left: 4px solid #2563eb;
+            padding-left: 10px;
+        }
+        #report p {
+            line-height: 1.6;
+            font-size: 1rem;
+            white-space: pre-wrap;
+            margin: 0;
+            color: #374151;
+        }
+        #report ul {
+            margin-top: 6px;
+            margin-left: 20px;
+            color: #4b5563;
+        }
+
+        /* Language selector styling */
+        #language-select {
+            margin-bottom: 15px;
+            font-size: 1rem;
+            padding: 6px 12px;
+            border-radius: 5px;
+            border: 1px solid #ccc;
+            background-color: white;
+            cursor: pointer;
+            outline-offset: 2px;
+            outline-color: #2563eb;
+            transition: border-color 0.2s ease-in-out;
+        }
+        #language-select:hover {
+            border-color: #2563eb;
+        }
+        label[for="language-select"] {
+            font-weight: 600;
+            margin-right: 8px;
+            color: #2563eb;
+            user-select: none;
+        }
+    </style>
+</head>
+<body>
+    <h1>HamiAI - Voice Clinical Assistant</h1>
+
+    <!-- Language selector -->
+    <label for="language-select">Select Language:</label>
+    <select id="language-select">
+        <option value="en-US" selected>English</option>
+        <option value="ur-PK">Urdu</option>
+    </select>
+
+    <div class="conversation" id="conversation"></div>
+
+    <button id="start-btn">Start Recording</button>
+    <button id="stop-btn" disabled>Stop Recording</button>
+    <button id="report-btn">Generate Report</button>
+
+    <div id="report" style="display:none;">
+        <h2>Clinical Report</h2>
+        <section>
+            <h3>Clinical Summary</h3>
+            <p id="clinical-summary"></p>
+        </section>
+        <section>
+            <h3>SOAP Notes</h3>
+            <p><strong>Subjective:</strong> <span id="soap-subjective"></span></p>
+            <p><strong>Objective:</strong> <span id="soap-objective"></span></p>
+            <p><strong>Assessment:</strong> <span id="soap-assessment"></span></p>
+            <p><strong>Plan:</strong> <span id="soap-plan"></span></p>
+        </section>
+        <section>
+            <h3>After Visit Summary</h3>
+            <p id="after-visit-summary"></p>
+        </section>
+        <section id="treatment-section" style="display:none;">
+            <h3>Treatment Recommendations</h3>
+            <p id="treatment-recommendations"></p>
+        </section>
+    </div>
+
+    <script>
+        const conversationEl = document.getElementById('conversation');
+        const startBtn = document.getElementById('start-btn');
+        const stopBtn = document.getElementById('stop-btn');
+        const reportBtn = document.getElementById('report-btn');
+        const reportDiv = document.getElementById('report');
+        const languageSelect = document.getElementById('language-select');
+
+        const clinicalSummaryEl = document.getElementById('clinical-summary');
+        const soapSubjectiveEl = document.getElementById('soap-subjective');
+        const soapObjectiveEl = document.getElementById('soap-objective');
+        const soapAssessmentEl = document.getElementById('soap-assessment');
+        const soapPlanEl = document.getElementById('soap-plan');
+        const afterVisitSummaryEl = document.getElementById('after-visit-summary');
+        const treatmentSectionEl = document.getElementById('treatment-section');
+        const treatmentRecommendationsEl = document.getElementById('treatment-recommendations');
+
+        // Setup Web Speech API recognition
+        let recognition = null;
+
+        // Store voices globally
+        let voices = [];
+
+        function loadVoices() {
+            return new Promise((resolve) => {
+                voices = speechSynthesis.getVoices();
+                if (voices.length) {
+                    resolve(voices);
+                    return;
+                }
+                speechSynthesis.onvoiceschanged = () => {
+                    voices = speechSynthesis.getVoices();
+                    resolve(voices);
+                };
+            });
+        }
+
+        function initRecognition() {
+            if (recognition) {
+                recognition.abort();
+            }
+            recognition = new (window.SpeechRecognition || window.webkitSpeechRecognition)();
+            recognition.lang = languageSelect.value;
+            recognition.interimResults = false;
+            recognition.maxAlternatives = 1;
+
+            recognition.onresult = (event) => {
+                const patientText = event.results[0][0].transcript;
+                appendMessage('patient', patientText);
+                sendToServer(patientText, languageSelect.value);
+            };
+
+            recognition.onerror = (event) => {
+                alert('Speech recognition error: ' + event.error);
+                startBtn.disabled = false;
+                stopBtn.disabled = true;
+                startBtn.textContent = getTextByLanguage("Start Recording");
+            };
+
+            recognition.onend = () => {
+                if (!stopBtn.disabled) {
+                    stopBtn.disabled = true;
+                    startBtn.disabled = false;
+                    startBtn.textContent = getTextByLanguage("Start Recording");
+                }
+            };
+        }
+
+        // Initialize voices and recognition on load
+        loadVoices().then(() => {
+            initRecognition();
+        });
+
+        languageSelect.onchange = () => {
+            initRecognition();
+            conversationEl.innerHTML = ''; // Clear conversation when language changes
+            reportDiv.style.display = 'none';
+            startBtn.disabled = false;
+            stopBtn.disabled = true;
+            startBtn.textContent = getTextByLanguage("Start Recording");
+        };
+
+        startBtn.onclick = () => {
+            recognition.start();
+            startBtn.disabled = true;
+            stopBtn.disabled = false;
+            startBtn.textContent = getTextByLanguage("Listening...");
+        };
+
+        stopBtn.onclick = () => {
+            recognition.stop();
+            stopBtn.disabled = true;
+            startBtn.disabled = false;
+            startBtn.textContent = getTextByLanguage("Start Recording");
+        };
+
+        function appendMessage(speaker, text) {
+            const p = document.createElement('p');
+            p.className = speaker;
+            const label = speaker === 'patient' 
+                ? (languageSelect.value === 'ur-PK' ? 'مریض: ' : 'Patient: ') 
+                : (languageSelect.value === 'ur-PK' ? 'ڈاکٹر: ' : 'Doctor: ');
+            p.textContent = label + text;
+            conversationEl.appendChild(p);
+            conversationEl.scrollTop = conversationEl.scrollHeight;
+        }
+
+        function sendToServer(text, lang) {
+            fetch('/', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'X-CSRFToken': getCookie('csrftoken')
+                },
+                body: JSON.stringify({text: text, language: lang})
+            })
+            .then(res => res.json())
+            .then(data => {
+                appendMessage('doctor', data.reply);
+
+                // Select a voice matching the language
+                let selectedVoice = voices.find(v => v.lang.toLowerCase().startsWith(lang.toLowerCase()));
+
+                if (!selectedVoice && voices.length > 0) {
+                    selectedVoice = voices[0];
+                }
+
+                const utterance = new SpeechSynthesisUtterance(data.reply);
+                utterance.lang = lang;
+
+                if (selectedVoice) {
+                    utterance.voice = selectedVoice;
+                }
+
+                speechSynthesis.speak(utterance);
+            })
+            .catch(err => {
+                alert(getTextByLanguage('Error: ') + err);
+            });
+        }
+
+        reportBtn.onclick = () => {
+            fetch('/', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'X-CSRFToken': getCookie('csrftoken')
+                },
+                body: JSON.stringify({generate_report: true, language: languageSelect.value})
+            })
+            .then(res => res.json())
+            .then(data => {
+                if(data.report) {
+                    displayReport(data.report);
+                } else {
+                    alert(getTextByLanguage('Failed to generate report.'));
+                }
+            })
+            .catch(err => {
+                alert(getTextByLanguage('Error generating report: ') + err);
+            });
+        };
+
+        function displayReport(report) {
+            reportDiv.style.display = 'block';
+
+            clinicalSummaryEl.textContent = report.clinical_summary || getTextByLanguage('N/A');
+            soapSubjectiveEl.textContent = report.soap.subjective || getTextByLanguage('N/A');
+            soapObjectiveEl.textContent = report.soap.objective || getTextByLanguage('N/A');
+            soapAssessmentEl.textContent = report.soap.assessment || getTextByLanguage('N/A');
+            soapPlanEl.textContent = report.soap.plan || getTextByLanguage('N/A');
+            afterVisitSummaryEl.textContent = report.after_visit_summary || getTextByLanguage('N/A');
+
+            if(report.treatment_recommendations && report.treatment_recommendations.trim() !== '') {
+                treatmentSectionEl.style.display = 'block';
+                treatmentRecommendationsEl.textContent = report.treatment_recommendations;
+            } else {
+                treatmentSectionEl.style.display = 'none';
+                treatmentRecommendationsEl.textContent = '';
+            }
+
+            reportDiv.scrollTop = 0;
+        }
+
+        // Helper function to get CSRF token cookie for Django
+        function getCookie(name) {
+            let cookieValue = null;
+            if (document.cookie && document.cookie !== '') {
+                const cookies = document.cookie.split(';');
+                for (let i = 0; i < cookies.length; i++) {
+                    const cookie = cookies[i].trim();
+                    if (cookie.substring(0, name.length + 1) === (name + '=')) {
+                        cookieValue = decodeURIComponent(cookie.substring(name.length + 1));
+                        break;
+                    }
+                }
+            }
+            return cookieValue;
+        }
+
+        // Helper function to translate some UI texts for Urdu
+        function getTextByLanguage(text) {
+            const translations = {
+                "Start Recording": {
+                    "ur-PK": "ریکارڈنگ شروع کریں"
+                },
+                "Listening...": {
+                    "ur-PK": "سن رہا ہے..."
+                },
+                "Error: ": {
+                    "ur-PK": "خرابی: "
+                },
+                "Failed to generate report.": {
+                    "ur-PK": "رپورٹ بنانے میں ناکامی۔"
+                },
+                "Error generating report: ": {
+                    "ur-PK": "رپورٹ بنانے میں خرابی: "
+                },
+                "N/A": {
+                    "ur-PK": "موجود نہیں"
+                }
+            };
+            if (languageSelect.value === 'ur-PK' && translations[text]) {
+                return translations[text]['ur-PK'];
+            }
+            return text;
+        }
+    </script>
+</body>
+</html>
