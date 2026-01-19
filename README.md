@@ -144,6 +144,3 @@ This project is licensed under the MIT License - see the [LICENSE](LICENSE) file
 For questions or support, please open an issue on GitHub or contact the development team.
 
 ---
-
-**Made with ❤️ for better healthcare accessibility**</content>
-<parameter name="filePath">c:\Users\works\Desktop\zip\hami_ai_project\README.md
